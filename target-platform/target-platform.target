@@ -125,6 +125,44 @@
 				</dependency>
 			</dependencies>
 		</location>
+		<location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" label="DOMTrip Core" missingManifest="generate" type="Maven">
+			<dependencies>
+				<dependency>
+					<groupId>eu.maveniverse.maven.domtrip</groupId>
+					<artifactId>domtrip-core</artifactId>
+					<version>1.8.0</version>
+					<type>jar</type>
+				</dependency>
+			</dependencies>
+			<instructions><![CDATA[
+Bundle-Name:           DOMTrip Core
+version:               ${version_cleanup;${mvnVersion}}
+Bundle-SymbolicName:   eu.maveniverse.domtrip.core
+Bundle-Version:        ${version}
+Export-Package:        eu.maveniverse.domtrip;version="${version}", \
+                       eu.maveniverse.domtrip.sax;version="${version}", \
+                       eu.maveniverse.domtrip.stax;version="${version}"
+Import-Package:        *
+]]></instructions>
+		</location>
+		<location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" label="DOMTrip Maven" missingManifest="generate" type="Maven">
+			<dependencies>
+				<dependency>
+					<groupId>eu.maveniverse.maven.domtrip</groupId>
+					<artifactId>domtrip-maven</artifactId>
+					<version>1.8.0</version>
+					<type>jar</type>
+				</dependency>
+			</dependencies>
+			<instructions><![CDATA[
+Bundle-Name:           DOMTrip Maven
+version:               ${version_cleanup;${mvnVersion}}
+Bundle-SymbolicName:   eu.maveniverse.domtrip.maven
+Bundle-Version:        ${version}
+Export-Package:        eu.maveniverse.domtrip.maven;version="${version}"
+Import-Package:        *
+]]></instructions>
+		</location>
 		<location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="false" label="M2E Workspace CLI" missingManifest="error" type="Maven">
 			<!-- Dedicated location to *NOT* include sources -->
 			<dependencies>

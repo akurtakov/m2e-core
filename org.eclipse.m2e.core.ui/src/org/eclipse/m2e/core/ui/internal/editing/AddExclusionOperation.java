@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2011 Sonatype, Inc.
+ * Copyright (c) 2011, 2026 Sonatype, Inc.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -11,6 +11,8 @@
 package org.eclipse.m2e.core.ui.internal.editing;
 
 import static org.eclipse.m2e.core.ui.internal.editing.PomEdits.ARTIFACT_ID;
+import static org.eclipse.m2e.core.ui.internal.editing.PomEdits.DEPENDENCIES;
+import static org.eclipse.m2e.core.ui.internal.editing.PomEdits.DEPENDENCY;
 import static org.eclipse.m2e.core.ui.internal.editing.PomEdits.EXCLUSION;
 import static org.eclipse.m2e.core.ui.internal.editing.PomEdits.EXCLUSIONS;
 import static org.eclipse.m2e.core.ui.internal.editing.PomEdits.GROUP_ID;
@@ -26,13 +28,16 @@ import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
+import eu.maveniverse.domtrip.maven.Coordinates;
+import eu.maveniverse.domtrip.maven.PomEditor;
+
 import org.apache.maven.model.Dependency;
 
 import org.eclipse.m2e.core.embedder.ArtifactKey;
 import org.eclipse.m2e.core.ui.internal.editing.PomEdits.Operation;
 
 
-public class AddExclusionOperation implements Operation {
+public class AddExclusionOperation implements Operation, DomTripPomEdits.Operation {
   private static final Logger log = LoggerFactory.getLogger(AddExclusionOperation.class);
 
   private final Dependency dependency;
@@ -64,6 +69,22 @@ public class AddExclusionOperation implements Operation {
       }
     } else {
       log.debug("Dependency " + dependency + " is not present for exclusion " + exclusion.toString()); //$NON-NLS-1$//$NON-NLS-2$
+    }
+  }
+
+  @Override
+  public void process(PomEditor editor) {
+    Coordinates dependencyCoordinates = Coordinates.of(dependency.getGroupId(), dependency.getArtifactId(), null);
+    boolean dependencyPresent = editor.root().childElement(DEPENDENCIES)
+        .map(dependencies -> dependencies.childElements(DEPENDENCY).anyMatch(dependencyCoordinates.predicateGA()))
+        .orElse(false);
+    if(!dependencyPresent) {
+      log.debug("Dependency " + dependency + " is not present for exclusion " + exclusion.toString()); //$NON-NLS-1$//$NON-NLS-2$
+      return;
+    }
+    Coordinates exclusionCoordinates = Coordinates.of(exclusion.groupId(), exclusion.artifactId(), null);
+    if(!editor.dependencies().hasExclusion(dependencyCoordinates, exclusionCoordinates)) {
+      editor.dependencies().addExclusion(dependencyCoordinates, exclusionCoordinates);
     }
   }
 }
