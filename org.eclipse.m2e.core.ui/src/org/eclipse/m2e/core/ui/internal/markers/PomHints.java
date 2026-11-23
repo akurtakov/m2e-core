@@ -13,21 +13,15 @@
 
 package org.eclipse.m2e.core.ui.internal.markers;
 
-import java.io.IOException;
-import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
-
 import org.eclipse.core.resources.IMarker;
-import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IRegion;
-import org.eclipse.jface.text.Region;
 import org.eclipse.osgi.util.NLS;
 
 import org.apache.maven.model.BuildBase;
@@ -35,13 +29,11 @@ import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.InputLocation;
 import org.apache.maven.model.InputLocationTracker;
-import org.apache.maven.model.InputSource;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Parent;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginManagement;
 import org.apache.maven.model.Profile;
-import org.apache.maven.model.io.xpp3.MavenXpp3ReaderEx;
 import org.apache.maven.project.MavenProject;
 
 import org.eclipse.m2e.core.internal.IMavenConstants;
@@ -82,29 +74,25 @@ final class PomHints {
       String version, String profile) {
   }
 
-  private final IDocument document;
-
   private final String text;
 
   private final Model model;
 
+  private final PomElements elements;
+
   private final List<Hint> hints = new ArrayList<>();
 
   private PomHints(IDocument document, Model model) {
-    this.document = document;
     this.text = document.get();
     this.model = model;
+    this.elements = PomElements.of(document, model);
   }
 
   /**
    * Reads the pom.xml in the document, returns {@code null} if it can not be read.
    */
   static Model read(IDocument document) {
-    try {
-      return new MavenXpp3ReaderEx().read(new StringReader(document.get()), false, new InputSource());
-    } catch(IOException | XmlPullParserException ex) {
-      return null;
-    }
+    return PomElements.readModel(document);
   }
 
   /**
@@ -133,14 +121,11 @@ final class PomHints {
   }
 
   private void checkForSchema() {
-    int tagEnd = offset(model.getLocation("")); //$NON-NLS-1$
-    if(tagEnd < 0) {
-      return;
-    }
-    int tagStart = text.lastIndexOf('<', tagEnd - 1);
-    if(tagStart >= 0 && text.substring(tagStart, tagEnd).lastIndexOf(XSI_SCHEMA_LOCATION) == -1) {
+    IRegion tag = elements.getProjectStartTag();
+    if(tag != null && text.substring(tag.getOffset(), tag.getOffset() + tag.getLength())
+        .lastIndexOf(XSI_SCHEMA_LOCATION) == -1) {
       add(IMavenConstants.EDITOR_HINT_MISSING_SCHEMA, Messages.MavenMarkerManager_error_noschema,
-          IMarker.SEVERITY_WARNING, tagStart, tagEnd);
+          IMarker.SEVERITY_WARNING, tag.getOffset(), tag.getOffset() + tag.getLength());
     }
   }
 
@@ -151,7 +136,7 @@ final class PomHints {
     }
     if(!ProblemSeverity.ignore.equals(groupIdSeverity) && isSet(parent.getGroupId())
         && parent.getGroupId().equals(model.getGroupId())) {
-      IRegion element = element(model, "groupId"); //$NON-NLS-1$
+      IRegion element = elements.getElement(model, "groupId"); //$NON-NLS-1$
       if(element != null) {
         add(IMavenConstants.EDITOR_HINT_PARENT_GROUP_ID, Messages.MavenMarkerManager_duplicate_groupid,
             groupIdSeverity.getSeverity(), element.getOffset(), element.getOffset() + element.getLength());
@@ -159,7 +144,7 @@ final class PomHints {
     }
     if(!ProblemSeverity.ignore.equals(versionSeverity) && isSet(parent.getVersion())
         && parent.getVersion().equals(model.getVersion())) {
-      IRegion element = element(model, "version"); //$NON-NLS-1$
+      IRegion element = elements.getElement(model, "version"); //$NON-NLS-1$
       if(element != null) {
         add(IMavenConstants.EDITOR_HINT_PARENT_VERSION, Messages.MavenMarkerManager_duplicate_version,
             versionSeverity.getSeverity(), element.getOffset(), element.getOffset() + element.getLength());
@@ -255,8 +240,8 @@ final class PomHints {
       if(!managed.containsKey(candidate.key())) {
         continue;
       }
-      IRegion version = element(candidate.element(), "version"); //$NON-NLS-1$
-      if(version == null || isIgnored(version, IMavenConstants.MARKER_IGNORE_MANAGED)) {
+      IRegion version = elements.getElement(candidate.element(), "version"); //$NON-NLS-1$
+      if(version == null || elements.isIgnored(version, IMavenConstants.MARKER_IGNORE_MANAGED)) {
         continue;
       }
       InputLocationTracker managedElement = managed.get(candidate.key());
@@ -265,125 +250,13 @@ final class PomHints {
       String msg = candidate.version().equals(managedVersion) ? Messages.MavenMarkerManager_redundant_managed_title
           : Messages.MavenMarkerManager_managed_title;
       hints.add(new Hint(editorHint, NLS.bind(msg, managedVersion, candidate.artifactId()), severity.getSeverity(),
-          line(version.getOffset()), version.getOffset(), version.getOffset() + version.getLength(),
+          elements.line(version.getOffset()), version.getOffset(), version.getOffset() + version.getLength(),
           candidate.groupId(), candidate.artifactId(), candidate.profile(), managedElement));
     }
   }
 
-  /**
-   * Checks whether a comment containing the given string starts on the line the element ends on, after the element.
-   * Comment-like text in CDATA sections and processing instructions is skipped.
-   */
-  private boolean isIgnored(IRegion element, String ignoreString) {
-    try {
-      int from = element.getOffset() + element.getLength();
-      IRegion line = document.getLineInformationOfOffset(from);
-      int to = line.getOffset() + line.getLength();
-      for(int offset = text.indexOf('<', from, to); offset >= 0; offset = text.indexOf('<', offset, to)) {
-        if(text.startsWith("<!--", offset)) { //$NON-NLS-1$
-          int commentEnd = text.indexOf("-->", offset + 4); //$NON-NLS-1$
-          if(commentEnd < 0) {
-            return false;
-          }
-          if(text.substring(offset + 4, commentEnd).contains(ignoreString)) {
-            return true;
-          }
-          offset = commentEnd + 3;
-        } else if(text.startsWith("<![CDATA[", offset)) { //$NON-NLS-1$
-          offset = endOf("]]>", offset + 9); //$NON-NLS-1$
-        } else if(text.startsWith("<?", offset)) { //$NON-NLS-1$
-          offset = endOf("?>", offset + 2); //$NON-NLS-1$
-        } else {
-          offset++ ;
-        }
-        if(offset < 0 || offset >= to) {
-          return false;
-        }
-      }
-    } catch(BadLocationException ex) {
-      // the offset comes from the document
-    }
-    return false;
-  }
-
-  /**
-   * Returns the region of the given child element, from the start of its start tag to the end of its end tag, or
-   * {@code null} if it is not in the pom text or empty.
-   */
-  private IRegion element(InputLocationTracker parent, String name) {
-    int contentStart = offset(parent.getLocation(name));
-    if(contentStart < 2 || text.charAt(contentStart - 1) != '>' || text.charAt(contentStart - 2) == '/') {
-      return null;
-    }
-    int start = text.lastIndexOf('<', contentStart - 1);
-    int endTag = findEndTag(name, contentStart);
-    int end = endTag < 0 ? -1 : text.indexOf('>', endTag);
-    if(start < 0 || end < 0) {
-      return null;
-    }
-    return new Region(start, end + 1 - start);
-  }
-
-  /**
-   * Returns the offset of the end tag of the element with the given name and content starting at the given offset,
-   * skipping comments, CDATA sections and processing instructions, or -1.
-   */
-  private int findEndTag(String name, int contentStart) {
-    String endTag = "</" + name; //$NON-NLS-1$
-    int offset = text.indexOf('<', contentStart);
-    while(offset >= 0) {
-      int skipTo;
-      if(text.startsWith("<!--", offset)) { //$NON-NLS-1$
-        skipTo = endOf("-->", offset + 4); //$NON-NLS-1$
-      } else if(text.startsWith("<![CDATA[", offset)) { //$NON-NLS-1$
-        skipTo = endOf("]]>", offset + 9); //$NON-NLS-1$
-      } else if(text.startsWith("<?", offset)) { //$NON-NLS-1$
-        skipTo = endOf("?>", offset + 2); //$NON-NLS-1$
-      } else if(text.startsWith(endTag, offset) && offset + endTag.length() < text.length()
-          && (text.charAt(offset + endTag.length()) == '>'
-              || Character.isWhitespace(text.charAt(offset + endTag.length())))) {
-        return offset;
-      } else {
-        skipTo = offset + 1;
-      }
-      if(skipTo < 0) {
-        return -1;
-      }
-      offset = text.indexOf('<', skipTo);
-    }
-    return -1;
-  }
-
-  private int endOf(String delimiter, int from) {
-    int index = text.indexOf(delimiter, from);
-    return index < 0 ? -1 : index + delimiter.length();
-  }
-
-  /**
-   * Returns the offset of the given location in the document, or -1.
-   */
-  private int offset(InputLocation location) {
-    if(location == null || location.getLineNumber() < 1 || location.getColumnNumber() < 1) {
-      return -1;
-    }
-    try {
-      int offset = document.getLineOffset(location.getLineNumber() - 1) + location.getColumnNumber() - 1;
-      return offset <= text.length() ? offset : -1;
-    } catch(BadLocationException ex) {
-      return -1;
-    }
-  }
-
-  private int line(int offset) {
-    try {
-      return document.getLineOfOffset(offset) + 1;
-    } catch(BadLocationException ex) {
-      return -1;
-    }
-  }
-
   private void add(String editorHint, String message, int severity, int start, int end) {
-    hints.add(new Hint(editorHint, message, severity, line(start), start, end, null, null, null, null));
+    hints.add(new Hint(editorHint, message, severity, elements.line(start), start, end, null, null, null, null));
   }
 
   private static boolean isSet(String value) {

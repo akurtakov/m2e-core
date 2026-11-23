@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2008-2015 Sonatype, Inc. and others
+ * Copyright (c) 2008-2026 Sonatype, Inc. and others
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -16,24 +16,19 @@ package org.eclipse.m2e.editor.internal.markers;
 
 import java.util.List;
 
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.Text;
-
 import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 import org.eclipse.swt.graphics.Image;
-import org.eclipse.text.edits.DeleteEdit;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
-import org.eclipse.wst.sse.core.internal.provisional.IndexedRegion;
-import org.eclipse.wst.sse.core.internal.provisional.text.IStructuredDocument;
 
-import org.eclipse.m2e.core.ui.internal.util.XmlUtils;
+import org.eclipse.m2e.core.ui.internal.markers.PomElements;
 import org.eclipse.m2e.editor.internal.Messages;
 
 
-@SuppressWarnings("restriction")
 public class IdPartRemovalResolution extends AbstractPomProblemResolution {
 
   final boolean isVersion;
@@ -67,49 +62,28 @@ public class IdPartRemovalResolution extends AbstractPomProblemResolution {
   @Override
   public String getDescription() {
     if(getQuickAssistContext() != null) {
-      final IDocument doc = getQuickAssistContext().getSourceViewer().getDocument();
-      //oh, how do I miss scala here..
-      final String[] toRet = new String[1];
-      XmlUtils.performOnRootElement(doc, (root, structured) -> {
-        //now check parent version and groupid against the current project's ones..
-        if(PROJECT_NODE.equals(root.getNodeName())) {
-          Element value = XmlUtils.findChild(root, isVersion ? VERSION_NODE : GROUP_ID_NODE);
-          toRet[0] = previewForRemovedElement(doc, value);
-        }
-      });
-      if(toRet[0] != null) {
-        return toRet[0];
+      IDocument doc = getQuickAssistContext().getSourceViewer().getDocument();
+      String preview = previewForRemovedElement(doc, findElement(PomElements.read(doc)));
+      if(preview != null) {
+        return preview;
       }
     }
-
     return Messages.PomQuickAssistProcessor_remove_hint;
   }
 
   @Override
-  protected void processFix(IStructuredDocument doc, Element root, List<IMarker> markers) {
-    //now check parent version and groupid against the current project's ones..
-    if(PROJECT_NODE.equals(root.getNodeName())) {
-      Element value = XmlUtils.findChild(root, isVersion ? VERSION_NODE : GROUP_ID_NODE);
-      if(value instanceof IndexedRegion off) {
-        int offset = off.getStartOffset();
-        if(offset <= 0) {
-          return;
-        }
-        Node prev = value.getNextSibling();
-        if(prev instanceof Text) {
-          //check the content as well??
-          off = ((IndexedRegion) prev);
-        }
-        DeleteEdit edit = new DeleteEdit(offset, off.getEndOffset() - offset);
-        try {
-          edit.apply(doc);
-          for(IMarker m : markers) {
-            m.delete();
-          }
-        } catch(Exception e) {
-          LOG.error("Unable to remove the element", e); //$NON-NLS-1$
-        }
-      }
+  protected void processFix(IDocument doc, List<IMarker> markers) throws BadLocationException, CoreException {
+    IRegion element = findElement(PomElements.read(doc));
+    if(element != null) {
+      removeElement(doc, element);
+      deleteMarkers(markers);
     }
+  }
+
+  /**
+   * Returns the groupId or version element of the project, or {@code null}.
+   */
+  private IRegion findElement(PomElements pom) {
+    return pom == null ? null : pom.getElement(pom.getModel(), isVersion ? VERSION_NODE : GROUP_ID_NODE);
   }
 }

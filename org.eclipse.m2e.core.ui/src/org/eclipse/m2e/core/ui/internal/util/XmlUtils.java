@@ -14,7 +14,6 @@
 package org.eclipse.m2e.core.ui.internal.util;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -23,12 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
-import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
-import org.eclipse.jface.text.IDocument;
-import org.eclipse.wst.sse.core.StructuredModelManager;
-import org.eclipse.wst.sse.core.internal.provisional.text.IStructuredDocument;
-import org.eclipse.wst.xml.core.internal.provisional.document.IDOMModel;
 
 import org.apache.maven.model.InputLocation;
 import org.apache.maven.model.InputSource;
@@ -43,7 +37,6 @@ import org.eclipse.m2e.core.ui.internal.editing.PomEdits;
 /**
  * @author mkleint
  */
-@SuppressWarnings("restriction")
 public class XmlUtils {
   private static final Logger log = LoggerFactory.getLogger(XmlUtils.class);
 
@@ -119,61 +112,4 @@ public class XmlUtils {
     }
     return null;
   }
-
-  /**
-   * this method grabs the IDOMModel for the IDocument, performs the passed operation on the root element of the
-   * document and then releases the IDOMModel root Element value is also an instance of IndexedRegion
-   *
-   * @param doc
-   * @param operation
-   */
-  public static void performOnRootElement(IDocument doc, NodeOperation<Element> operation) {
-    assert doc != null;
-    assert operation != null;
-    IDOMModel domModel = null;
-    try {
-      domModel = (IDOMModel) StructuredModelManager.getModelManager().getExistingModelForRead(doc);
-      if(domModel == null) {
-        throw new IllegalArgumentException("Document is not structured: " + doc);
-      }
-      IStructuredDocument document = domModel.getStructuredDocument();
-      Element root = domModel.getDocument().getDocumentElement();
-      operation.process(root, document);
-    } finally {
-      if(domModel != null) {
-        domModel.releaseFromRead();
-      }
-    }
-  }
-
-  public static void performOnRootElement(IFile resource, NodeOperation<Element> operation)
-      throws IOException, CoreException {
-    performOnRootElement(resource, operation, false);
-  }
-
-  public static void performOnRootElement(IFile resource, NodeOperation<Element> operation, boolean autoSave)
-      throws IOException, CoreException {
-    assert resource != null;
-    assert operation != null;
-    IDOMModel domModel = null;
-    try {
-      domModel = (IDOMModel) StructuredModelManager.getModelManager().getModelForRead(resource);
-      if(domModel == null) {
-        throw new IllegalArgumentException("Document is not structured: " + resource);
-      }
-      IStructuredDocument document = domModel.getStructuredDocument();
-      Element root = domModel.getDocument().getDocumentElement();
-      operation.process(root, document);
-
-      if(autoSave && domModel.getReferenceCountForEdit() == 0) {
-        domModel.save();
-      }
-
-    } finally {
-      if(domModel != null) {
-        domModel.releaseFromRead();
-      }
-    }
-  }
-
 }
